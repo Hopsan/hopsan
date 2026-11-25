@@ -43,6 +43,8 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QGroupBox>
+#include <QToolButton>
+#include <QListWidget>
 
 #include "CoreAccess.h"
 #include "UnitScale.h"
@@ -52,6 +54,7 @@
 class ModelObject;
 class SystemParametersWidget;
 class SystemProperties;
+class EditPortspecsDialog;
 
 
 class TableWidgetTotalSize : public QTableWidget
@@ -273,6 +276,7 @@ private slots:
     void createSysParameterSelectionMenu();
     void openValueEditDialog();
     void openFileBrowserDialog();
+    void openEditPortspecsDialog();
 
 private:
     QString mVariableDataType, mVariablePortDataName, mVariablePortName;
@@ -285,6 +289,7 @@ private:
     UnitConverter mDefaultUnitScale;
     void setDefaultValueTextStyle();
     void decideBackgroundColor(QString &rStyleString);
+    EditPortspecsDialog *mpEditPortspecsDialog = nullptr;
 };
 
 class HideShowPortWidget : public QWidget
@@ -302,6 +307,93 @@ private:
     QCheckBox *mpCheckBox;
     QString mPortName;
     ModelObject *mpModelObject;
+};
+
+
+
+class VariablesListWidget : public QListWidget
+{
+    Q_OBJECT
+
+public:
+    explicit VariablesListWidget(QWidget *parent = nullptr);
+
+protected:
+    QMimeData *mimeData(
+        const QList<QListWidgetItem *> items) const override;
+};
+
+
+class PortspecsTableWidget : public QTableWidget
+{
+    Q_OBJECT
+
+public:
+    explicit PortspecsTableWidget(EditPortspecsDialog *parent = nullptr);
+    void setAcceptInputVariable(int idx);
+    void setAcceptOutputVariable(int idx);
+    bool acceptsInputVariable(int idx);
+    bool acceptsOutputVariable(int idx);
+
+protected:
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+
+    QSet<int> mAcceptsInputVariables;
+    QSet<int> mAcceptsOutputVariables;
+
+private:
+    EditPortspecsDialog *mpDialog = nullptr;
+};
+
+class EditPortspecsDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    enum NewComponentLanguage { Cpp, Modelica };
+
+    EditPortspecsDialog(ModelObject *pModelObject, QWidget *parent);
+    void addInputVariable(QString name);
+    void addOutputVariable(QString name);
+    void removeInputVariable(QString name);
+    void removeOutputVariable(QString name);
+
+private slots:
+    void addHydraulicPortsRow();
+    void addMechanicalPortsRow();
+    void addRotationalPortsRow();
+    void addElectricalPortsRow();
+    void addPneumaticPortsRow();
+    void removeHydraulicPortsRow();
+    void removeMechanicalPortsRow();
+    void removeRotationalPortsRow();
+    void removeElectricPortsRow();
+    void removePneumaticPortsRow();
+    void validate();
+
+private:
+    void addLabelItem(QTableWidget *pTable, int r, int c, QString text);
+    void addInputItem(QTableWidget *pTable, int r, int c, QString defaultValue=QString());
+    void adjustTableSize(QTableWidget *pTable);
+
+    PortspecsTableWidget *mpHydraulicPortsTable = nullptr;
+    PortspecsTableWidget *mpMechanicalPortsTable = nullptr;
+    PortspecsTableWidget *mpRotationalPortsTable = nullptr;
+    PortspecsTableWidget *mpElectricalPortsTable = nullptr;
+    PortspecsTableWidget *mpPneumaticPortsTable = nullptr;
+
+    QVector<QToolButton*> mRemoveHydraulicPortsToolButtons;
+    QVector<QToolButton*> mRemoveMechanicalPortsToolButtons;
+    QVector<QToolButton*> mRemoveRotationalPortsToolButtons;
+    QVector<QToolButton*> mRemoveElectricalPortsToolButtons;
+    QVector<QToolButton*> mRemovePneumaticPortsToolButtons;
+    ModelObject *mpModelObject;
+
+    VariablesListWidget *mpInputsList = nullptr;;
+    VariablesListWidget *mpOutputsList = nullptr;;
 };
 
 //----------------------------------------------------------------------
