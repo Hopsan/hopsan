@@ -1245,6 +1245,12 @@ void CoreSystemAccess::loadSimulationState(const QString &filePath, double &rTim
     hopsan::restoreSimulationPoint(filePath.toStdString().c_str(), mpCoreComponentSystem, rTimeOffset);
 }
 
+QString CoreSystemAccess::getOriginalPortName(const QString compname, const QString portName)
+{
+    const auto comp = this->getCoreSystemPtr()->getSubComponent(qPrintable(compname));
+    return comp->getOriginalPortName(portName.toStdString().c_str()).c_str();
+}
+
 
 
 NodeInfo::NodeInfo(QString nodeType)

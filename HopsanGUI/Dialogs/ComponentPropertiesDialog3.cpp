@@ -2536,7 +2536,8 @@ EditPortspecsDialog::EditPortspecsDialog(ModelObject *pModelObject, QWidget *par
     for(const auto &var : qAsConst(vars)) {
         if(var.mVariameterType == VariableTableWidget::OutputVariable) {
             if(mpModelObject->getPort(var.mPortName) != nullptr) {
-                mpOutputsList->addItem(var.mPortName);
+                const auto access = mpModelObject->getParentSystemObject()->getCoreSystemAccessPtr();
+                mpOutputsList->addItem(access->getOriginalPortName(mpModelObject->getName(), var.mPortName));
             }
         }
     }
