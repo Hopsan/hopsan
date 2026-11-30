@@ -370,7 +370,7 @@ private slots:
     void removeHydraulicPortsRow();
     void removeMechanicalPortsRow();
     void removeRotationalPortsRow();
-    void removeElectricPortsRow();
+    void removeElectricalPortsRow();
     void removePneumaticPortsRow();
     void validate();
 

@@ -2711,7 +2711,7 @@ EditPortspecsDialog::EditPortspecsDialog(ModelObject *pModelObject, QWidget *par
 
     //Electrical ports
     QHBoxLayout *pElectricalPortsHeadingLayout = new QHBoxLayout();
-    pLayout->addLayout(pRotationalPortsHeadingLayout,row,0,1,2);
+    pLayout->addLayout(pElectricalPortsHeadingLayout,row,0,1,2);
     ++row;
 
     QLabel *pElectricalPortsLabel = new QLabel("Electrical Ports");
@@ -2870,7 +2870,16 @@ void EditPortspecsDialog::addLabelItem(QTableWidget *pTable, int r, int c, QStri
 
 void EditPortspecsDialog::addInputItem(QTableWidget *pTable, int r, int c, QString defaultValue)
 {
-    pTable->setItem(r,c,new QTableWidgetItem(defaultValue));
+    QTableWidgetItem *item = new QTableWidgetItem(defaultValue);
+    pTable->setItem(r, c, item);
+
+    if (c == 1) {
+        item->setFlags(item->flags() | Qt::ItemIsEditable);
+    }
+    else {
+        item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+    }
+
 }
 
 
@@ -3054,7 +3063,7 @@ void EditPortspecsDialog::removeRotationalPortsRow()
     mpRotationalPortsTable->setVisible(mpRotationalPortsTable->rowCount() > 1);
 }
 
-void EditPortspecsDialog::removeElectricPortsRow()
+void EditPortspecsDialog::removeElectricalPortsRow()
 {
     QToolButton *pSender = qobject_cast<QToolButton*>(sender());
     int i = mRemoveElectricalPortsToolButtons.indexOf(pSender);
@@ -3122,7 +3131,7 @@ void EditPortspecsDialog::validate()
         output.append("NodeHydraulic,");
 
         //Validate port name
-        auto portNameItem = mpHydraulicPortsTable->item(r,0);
+        auto portNameItem = mpHydraulicPortsTable->item(r,1);
         if(portNameItem != nullptr) {
             QString portName = portNameItem->text();
             if(!portName.isEmpty()) {
@@ -3167,7 +3176,7 @@ void EditPortspecsDialog::validate()
         output.append("NodeMechanic,");
 
         //Validate port name
-        auto portNameItem = mpMechanicalPortsTable->item(r,0);
+        auto portNameItem = mpMechanicalPortsTable->item(r,1);
         if(portNameItem != nullptr) {
             QString portName = portNameItem->text();
             if(!portName.isEmpty()) {
@@ -3212,7 +3221,7 @@ void EditPortspecsDialog::validate()
         output.append("NodeMechanicRotational,");
 
         //Validate port name
-        auto portNameItem = mpRotationalPortsTable->item(r,0);
+        auto portNameItem = mpRotationalPortsTable->item(r,1);
         if(portNameItem != nullptr) {
             QString portName = portNameItem->text();
             if(!portName.isEmpty()) {
@@ -3253,7 +3262,7 @@ void EditPortspecsDialog::validate()
         output.append("NodeElectric,");
 
         //Validate port name
-        auto portNameItem = mpElectricalPortsTable->item(r,0);
+        auto portNameItem = mpElectricalPortsTable->item(r,1);
         if(portNameItem != nullptr) {
             QString portName = portNameItem->text();
             if(!portName.isEmpty()) {
@@ -3294,7 +3303,7 @@ void EditPortspecsDialog::validate()
         output.append("NodePneumatic,");
 
         //Validate port name
-        auto portNameItem = mpPneumaticPortsTable->item(r,0);
+        auto portNameItem = mpPneumaticPortsTable->item(r,1);
         if(portNameItem != nullptr) {
             QString portName = portNameItem->text();
             if(!portName.isEmpty()) {
@@ -3383,7 +3392,13 @@ PortspecsTableWidget::PortspecsTableWidget(EditPortspecsDialog *parent)
     viewport()->setAcceptDrops(true);
     setDropIndicatorShown(true);
     setDragDropMode(QAbstractItemView::DropOnly);
-    this->setEditTriggers(NoEditTriggers);
+    //this->setEditTriggers(NoEditTriggers);
+    for (int col = 0; col < this->columnCount(); ++col) {
+        QTableWidgetItem *item = this->item(0, col);
+        if(item) {
+            item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+        }
+    }
 }
 
 void PortspecsTableWidget::setAcceptInputVariable(int idx)
@@ -3405,7 +3420,6 @@ bool PortspecsTableWidget::acceptsOutputVariable(int idx)
 {
 return mAcceptsOutputVariables.contains(idx);
 }
-
 
 void PortspecsTableWidget::dragEnterEvent(QDragEnterEvent *event)
 {
