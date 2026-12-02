@@ -422,6 +422,18 @@ void Component::setSubTypeName(const HString &rSubTypeName)
     mSubTypeName = rSubTypeName;
 }
 
+//! @brief Returns the original name of a port on an imported component, if it has been renamed during import
+const HString Component::getOriginalPortName(const HString &rPortName)
+{
+    if(mOriginalPortNamesMap.count(rPortName) != 0) {
+        return mOriginalPortNamesMap.at(rPortName);
+    }
+    else
+    {
+        return rPortName;
+    }
+}
+
 
 //! @brief Terminate/stop a running initialization or simulation
 //! @param[in] rReason An optional HString describing the reason for the stop

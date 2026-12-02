@@ -182,6 +182,7 @@ class FMIWrapperQ : public ComponentQ
 {
 private:
     HFilePath mFmuPath, mLastFmuPath;
+
     std::multimap<fmi3ValueReference,double*> mRealOutputs;
     std::multimap<fmi3ValueReference,double*> mIntOutputs;
     std::multimap<fmi3ValueReference,double*> mBoolOutputs;
@@ -508,6 +509,7 @@ public:
                     addDebugMessage("Real output: "+HString(name));
                     auto it = mRealOutputs.insert(std::pair<fmi1ValueReference, double*>(vr, new double(0.0)));
                     mPorts.push_back(addOutputVariable(toValidHopsanVarName(name), description, "", &it->second));
+
                     mVisibleOutputs.append(toValidHopsanVarName(name)+",");
                 }
                 else if(causality == fmi1CausalityOutput && (type == fmi1DataTypeInteger)) {
@@ -2142,6 +2144,12 @@ public:
                 ret[i] = '_';
             }
         }
+
+
+        if(ret != rName) {
+            mOriginalPortNamesMap.insert(std::pair<HString, HString>(ret, rName));
+        }
+
         return ret;
     }
 

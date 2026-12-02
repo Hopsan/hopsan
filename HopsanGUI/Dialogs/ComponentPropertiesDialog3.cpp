@@ -83,7 +83,6 @@ extern "C" {
 //! It reads and writes parameters to the core components.
 //!
 
-
 // Help functions
 inline bool isPathAbsolute(const QString &path)
 {
@@ -894,7 +893,6 @@ void ComponentPropertiesDialog3::createEditStuff()
     //------------------------------------------------------------------------------------------------------------------------------
     QMap<QString, QString> sets = mpModelObject->getParameterSets();
     if(!sets.isEmpty()) {
-        qDebug() << "Adding parameter sets to dialog";
         QHBoxLayout *pParameterSetsLayout = new QHBoxLayout();
         QLabel *pSetsLabel = new QLabel("Parameter Sets:",this);
         mpSetsComboBox = new QComboBox(this);
@@ -1584,6 +1582,10 @@ ParameterValueSelectionWidget::ParameterValueSelectionWidget(const CoreVariamete
     mVariameterType = type;
     mVariablePortName = rData.mPortName;
 
+    if(pModelObject->getTypeName() == "FMIWrapperQ") {
+        mpEditPortspecsDialog = new EditPortspecsDialog(mpModelObject, gpMainWindowWidget);
+    }
+
     //! @todo maybe store the variameter data objects locally, and check for hidden info there, would also make it possible to check for changes without asking core all of the time /Peter
     if (rData.mPortName.isEmpty())
     {
@@ -1705,6 +1707,15 @@ ParameterValueSelectionWidget::ParameterValueSelectionWidget(const CoreVariamete
             pBrowseButton->setFixedSize(24,24);
             connect(pBrowseButton, SIGNAL(clicked()), this, SLOT(openFileBrowserDialog()));
             pLayout->addWidget(pBrowseButton);
+        }
+
+        if (mpModelObject->getTypeName() == "FMIWrapperQ" && rData.mName == "portspecs") {
+            QToolButton *pEditPortspecsButton =  new QToolButton(this);
+            pEditPortspecsButton->setIcon(QIcon(QString(ICONPATH) + "svg/Hopsan-Edit.svg"));
+            pEditPortspecsButton->setToolTip("Edit Port Specifications");
+            pEditPortspecsButton->setFixedSize(24,24);
+            connect(pEditPortspecsButton, SIGNAL(clicked()), this, SLOT(openEditPortspecsDialog()));
+            pLayout->addWidget(pEditPortspecsButton);
         }
 
         QToolButton *pResetButton =  new QToolButton(this);
@@ -1934,6 +1945,14 @@ void ParameterValueSelectionWidget::openFileBrowserDialog()
     if(!filePath.isEmpty()) {
         QFileInfo modelFileInfo(mpModelObject->getParentSystemObject()->getModelFilePath());
         mpValueEdit->setText(modelFileInfo.absoluteDir().relativeFilePath(filePath));
+    }
+}
+
+void ParameterValueSelectionWidget::openEditPortspecsDialog()
+{
+    if (mpEditPortspecsDialog->exec() == QDialog::Accepted)
+    {
+        setValueText(mpEditPortspecsDialog->getOutput());
     }
 }
 
@@ -2460,4 +2479,1118 @@ void SystemProperties::clearLogData()
     }
 }
 
+
+EditPortspecsDialog::EditPortspecsDialog(ModelObject *pModelObject, QWidget *parent)
+    : QDialog(parent), mpModelObject(pModelObject)
+{
+    this->setWindowTitle("Edit Port Specifications");
+    this->resize(1024,500);
+
+    QScrollArea *pScrollArea = new QScrollArea(this);
+    QWidget *pScrollWidget = new QWidget(this);
+    QGridLayout *pLayout = new QGridLayout(pScrollWidget);
+    pScrollArea->setWidgetResizable(true);
+    pScrollArea->setWidget(pScrollWidget);
+
+    QDialogButtonBox *pButtonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, Qt::Horizontal, this);
+    connect(pButtonBox, SIGNAL(accepted()), this, SLOT(validate()));
+    connect(pButtonBox, SIGNAL(rejected()), this, SLOT(reject()));
+
+    QVBoxLayout *pMainLayout = new QVBoxLayout(this);
+    pMainLayout->addWidget(pScrollArea);
+    pMainLayout->addWidget(pButtonBox);
+
+    //Inputs label
+    QLabel *pInputsLabel = new QLabel("Input Variables", this);
+    pLayout->addWidget(pInputsLabel,0,0);
+    QFont boldFont = pInputsLabel->font();
+    boldFont.setBold(true);
+    pInputsLabel->setFont(boldFont);
+
+    //Inputs list
+    mpInputsList = new VariablesListWidget(this);
+    mpInputsList->setObjectName("inputslist");
+    mpInputsList->setDragEnabled(true);
+    mpInputsList->setDragDropMode(QAbstractItemView::DragOnly);
+    pLayout->addWidget(mpInputsList, 1, 0);
+    QVector<CoreVariameterDescription> vars;
+
+    mpModelObject->getVariameterDescriptions(vars);
+    for(const auto &var : qAsConst(vars)) {
+        if(var.mVariameterType == VariableTableWidget::InputVaraiable) {
+            mpInputsList->addItem(var.mPortName);
+        }
+    }
+    mpInputsList->sortItems();
+
+    //Outputs label
+    QLabel *pOutputsLabel = new QLabel("Output Variables", this);
+    pLayout->addWidget(pOutputsLabel,0,1);
+    pOutputsLabel->setFont(boldFont);
+
+    //Outputs list
+    mpOutputsList = new VariablesListWidget(this);
+    mpOutputsList->setObjectName("outputslist");
+    mpOutputsList->setDragEnabled(true);
+    mpOutputsList->setDragDropMode(QAbstractItemView::DragOnly);
+    pLayout->addWidget(mpOutputsList, 1, 1);
+    for(const auto &var : qAsConst(vars)) {
+        if(var.mVariameterType == VariableTableWidget::OutputVariable) {
+            if(mpModelObject->getPort(var.mPortName) != nullptr) {
+                const auto access = mpModelObject->getParentSystemObject()->getCoreSystemAccessPtr();
+                mpOutputsList->addItem(access->getOriginalPortName(mpModelObject->getName(), var.mPortName));
+            }
+        }
+    }
+    mpOutputsList->sortItems();
+
+    int row=2;
+
+    //Hydraulic ports
+    QHBoxLayout *pHydraulicPortsHeadingLayout = new QHBoxLayout();
+    pLayout->addLayout(pHydraulicPortsHeadingLayout,row,0,1,2);
+    ++row;
+
+    QLabel *pHydraulicPortsLabel = new QLabel("Hydraulic Ports");
+    pHydraulicPortsLabel->setFont(boldFont);
+    pHydraulicPortsHeadingLayout->addWidget(pHydraulicPortsLabel);
+
+    QToolButton *pAddHydraulicPortToolButton = new QToolButton(this);
+    pAddHydraulicPortToolButton->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Add.svg"));
+    connect(pAddHydraulicPortToolButton, SIGNAL(clicked(bool)), this, SLOT(addHydraulicPortsRow()));
+    pHydraulicPortsHeadingLayout->addWidget(pAddHydraulicPortToolButton);
+    pHydraulicPortsHeadingLayout->setStretch(1,1);
+
+    mpHydraulicPortsTable = new PortspecsTableWidget(this);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpHydraulicPortsTable->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+#endif
+    mpHydraulicPortsTable->verticalHeader()->setVisible(false);
+    mpHydraulicPortsTable->horizontalHeader()->setVisible(false);
+    mpHydraulicPortsTable->setFrameStyle(QFrame::NoFrame);
+    pLayout->addWidget(mpHydraulicPortsTable,row,0,1,2);
+    ++row;
+    mpHydraulicPortsTable->setColumnCount(8);
+    mpHydraulicPortsTable->setRowCount(1);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpHydraulicPortsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    mpHydraulicPortsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    mpHydraulicPortsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    mpHydraulicPortsTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    mpHydraulicPortsTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+    mpHydraulicPortsTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
+    mpHydraulicPortsTable->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
+#endif
+    mpHydraulicPortsTable->verticalScrollBar()->setDisabled(true);
+    addLabelItem(mpHydraulicPortsTable,0,0,"");
+    addLabelItem(mpHydraulicPortsTable,0,1,"Name:");
+    addLabelItem(mpHydraulicPortsTable,0,2,"Flow:");
+    addLabelItem(mpHydraulicPortsTable,0,3,"Pressure:");
+    addLabelItem(mpHydraulicPortsTable,0,4,"Temperature:");
+    addLabelItem(mpHydraulicPortsTable,0,5,"WaveVariable:");
+    addLabelItem(mpHydraulicPortsTable,0,6,"CharImpedance:");
+    addLabelItem(mpHydraulicPortsTable,0,7,"HeatFlow:");
+    mpHydraulicPortsTable->setAcceptOutputVariable(2);
+    mpHydraulicPortsTable->setAcceptOutputVariable(3);
+    mpHydraulicPortsTable->setAcceptInputVariable(4);
+    mpHydraulicPortsTable->setAcceptInputVariable(5);
+    mpHydraulicPortsTable->setAcceptInputVariable(6);
+    mpHydraulicPortsTable->setAcceptOutputVariable(7);
+
+    mpHydraulicPortsTable->horizontalHeader()->setMinimumSectionSize(1);
+    mpHydraulicPortsTable->setColumnWidth(0,mpHydraulicPortsTable->rowHeight(0));
+    mpHydraulicPortsTable->hide();
+
+    //Mechanical ports
+    QHBoxLayout *pMechanicalPortsHeadingLayout = new QHBoxLayout();
+    pLayout->addLayout(pMechanicalPortsHeadingLayout,row,0,1,2);
+    ++row;
+
+    QLabel *pMechanicalPortsLabel = new QLabel("Mechanical Ports");
+    pMechanicalPortsLabel->setFont(boldFont);
+    pMechanicalPortsHeadingLayout->addWidget(pMechanicalPortsLabel);
+
+    QToolButton *pAddMechanicalPortToolButton = new QToolButton(this);
+    pAddMechanicalPortToolButton->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Add.svg"));
+    connect(pAddMechanicalPortToolButton, SIGNAL(clicked(bool)), this, SLOT(addMechanicalPortsRow()));
+    pMechanicalPortsHeadingLayout->addWidget(pAddMechanicalPortToolButton);
+    pMechanicalPortsHeadingLayout->setStretch(1,1);
+
+    mpMechanicalPortsTable = new PortspecsTableWidget(this);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpMechanicalPortsTable->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+#endif
+    mpMechanicalPortsTable->verticalHeader()->setVisible(false);
+    mpMechanicalPortsTable->horizontalHeader()->setVisible(false);
+    mpMechanicalPortsTable->setFrameStyle(QFrame::NoFrame);
+    pLayout->addWidget(mpMechanicalPortsTable,row,0,1,2);
+    ++row;
+    mpMechanicalPortsTable->setColumnCount(8);
+    mpMechanicalPortsTable->setRowCount(1);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpMechanicalPortsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    mpMechanicalPortsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    mpMechanicalPortsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    mpMechanicalPortsTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    mpMechanicalPortsTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+    mpMechanicalPortsTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
+    mpMechanicalPortsTable->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
+#endif
+    mpMechanicalPortsTable->verticalScrollBar()->setDisabled(true);
+    addLabelItem(mpMechanicalPortsTable,0,0,"");
+    addLabelItem(mpMechanicalPortsTable,0,1,"Name:");
+    addLabelItem(mpMechanicalPortsTable,0,2,"Velocity:");
+    addLabelItem(mpMechanicalPortsTable,0,3,"Force:");
+    addLabelItem(mpMechanicalPortsTable,0,4,"Position:");
+    addLabelItem(mpMechanicalPortsTable,0,5,"WaveVariable:");
+    addLabelItem(mpMechanicalPortsTable,0,6,"CharImpedance:");
+    addLabelItem(mpMechanicalPortsTable,0,7,"EquivalentMass:");
+    mpMechanicalPortsTable->setAcceptOutputVariable(2);
+    mpMechanicalPortsTable->setAcceptOutputVariable(3);
+    mpMechanicalPortsTable->setAcceptOutputVariable(4);
+    mpMechanicalPortsTable->setAcceptInputVariable(5);
+    mpMechanicalPortsTable->setAcceptInputVariable(6);
+    mpMechanicalPortsTable->setAcceptOutputVariable(7);
+
+    mpMechanicalPortsTable->horizontalHeader()->setMinimumSectionSize(1);
+    mpMechanicalPortsTable->setColumnWidth(0,mpMechanicalPortsTable->rowHeight(0));
+    mpMechanicalPortsTable->hide();
+
+    //Rotational ports
+    QHBoxLayout *pRotationalPortsHeadingLayout = new QHBoxLayout();
+    pLayout->addLayout(pRotationalPortsHeadingLayout,row,0,1,2);
+    ++row;
+
+    QLabel *pRotationalPortsLabel = new QLabel("Rotational Ports");
+    pRotationalPortsLabel->setFont(boldFont);
+    pRotationalPortsHeadingLayout->addWidget(pRotationalPortsLabel);
+
+    QToolButton *pAddRotationalPortToolButton = new QToolButton(this);
+    pAddRotationalPortToolButton->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Add.svg"));
+    connect(pAddRotationalPortToolButton, SIGNAL(clicked(bool)), this, SLOT(addRotationalPortsRow()));
+    pRotationalPortsHeadingLayout->addWidget(pAddRotationalPortToolButton);
+    pRotationalPortsHeadingLayout->setStretch(1,1);
+
+    mpRotationalPortsTable = new PortspecsTableWidget(this);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpRotationalPortsTable->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+#endif
+    mpRotationalPortsTable->verticalHeader()->setVisible(false);
+    mpRotationalPortsTable->horizontalHeader()->setVisible(false);
+    mpRotationalPortsTable->setFrameStyle(QFrame::NoFrame);
+    pLayout->addWidget(mpRotationalPortsTable,row,0,1,2);
+    ++row;
+    mpRotationalPortsTable->setColumnCount(8);
+    mpRotationalPortsTable->setRowCount(1);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpRotationalPortsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    mpRotationalPortsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    mpRotationalPortsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    mpRotationalPortsTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    mpRotationalPortsTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+    mpRotationalPortsTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
+    mpRotationalPortsTable->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
+#endif
+    mpRotationalPortsTable->verticalScrollBar()->setDisabled(true);
+    addLabelItem(mpRotationalPortsTable,0,0,"");
+    addLabelItem(mpRotationalPortsTable,0,1,"Name:");
+    addLabelItem(mpRotationalPortsTable,0,2,"AngularVelocity:");
+    addLabelItem(mpRotationalPortsTable,0,3,"Torque:");
+    addLabelItem(mpRotationalPortsTable,0,4,"Angle:");
+    addLabelItem(mpRotationalPortsTable,0,5,"WaveVariable:");
+    addLabelItem(mpRotationalPortsTable,0,6,"CharImpedance:");
+    addLabelItem(mpRotationalPortsTable,0,7,"EquivalentInertia:");
+    mpRotationalPortsTable->setAcceptOutputVariable(2);
+    mpRotationalPortsTable->setAcceptOutputVariable(3);
+    mpRotationalPortsTable->setAcceptOutputVariable(4);
+    mpRotationalPortsTable->setAcceptInputVariable(5);
+    mpRotationalPortsTable->setAcceptInputVariable(6);
+    mpRotationalPortsTable->setAcceptOutputVariable(7);
+
+    mpRotationalPortsTable->horizontalHeader()->setMinimumSectionSize(1);
+    mpRotationalPortsTable->setColumnWidth(0,mpRotationalPortsTable->rowHeight(0));
+    mpRotationalPortsTable->hide();
+
+    //Electrical ports
+    QHBoxLayout *pElectricalPortsHeadingLayout = new QHBoxLayout();
+    pLayout->addLayout(pElectricalPortsHeadingLayout,row,0,1,2);
+    ++row;
+
+    QLabel *pElectricalPortsLabel = new QLabel("Electrical Ports");
+    pElectricalPortsLabel->setFont(boldFont);
+    pElectricalPortsHeadingLayout->addWidget(pElectricalPortsLabel);
+
+    QToolButton *pAddElectricalPortToolButton = new QToolButton(this);
+    pAddElectricalPortToolButton->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Add.svg"));
+    connect(pAddElectricalPortToolButton, SIGNAL(clicked(bool)), this, SLOT(addElectricalPortsRow()));
+    pElectricalPortsHeadingLayout->addWidget(pAddElectricalPortToolButton);
+    pElectricalPortsHeadingLayout->setStretch(1,1);
+
+    mpElectricalPortsTable = new PortspecsTableWidget(this);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpElectricalPortsTable->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+#endif
+    mpElectricalPortsTable->verticalHeader()->setVisible(false);
+    mpElectricalPortsTable->horizontalHeader()->setVisible(false);
+    mpElectricalPortsTable->setFrameStyle(QFrame::NoFrame);
+    pLayout->addWidget(mpElectricalPortsTable,row,0,1,2);
+    ++row;
+    mpElectricalPortsTable->setColumnCount(6);
+    mpElectricalPortsTable->setRowCount(1);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpElectricalPortsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    mpElectricalPortsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    mpElectricalPortsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    mpElectricalPortsTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    mpElectricalPortsTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+#endif
+    mpElectricalPortsTable->verticalScrollBar()->setDisabled(true);
+    addLabelItem(mpElectricalPortsTable,0,0,"");
+    addLabelItem(mpElectricalPortsTable,0,1,"Name:");
+    addLabelItem(mpElectricalPortsTable,0,2,"Voltage:");
+    addLabelItem(mpElectricalPortsTable,0,3,"Current:");
+    addLabelItem(mpElectricalPortsTable,0,4,"WaveVariable:");
+    addLabelItem(mpElectricalPortsTable,0,5,"CharImpedance:");
+    mpElectricalPortsTable->setAcceptOutputVariable(2);
+    mpElectricalPortsTable->setAcceptOutputVariable(3);
+    mpElectricalPortsTable->setAcceptInputVariable(4);
+    mpElectricalPortsTable->setAcceptInputVariable(5);
+
+    mpElectricalPortsTable->horizontalHeader()->setMinimumSectionSize(1);
+    mpElectricalPortsTable->setColumnWidth(0,mpElectricalPortsTable->rowHeight(0));
+    mpElectricalPortsTable->hide();
+
+    //Pneumatic ports
+    QHBoxLayout *pPneumaticPortsHeadingLayout = new QHBoxLayout();
+    pLayout->addLayout(pPneumaticPortsHeadingLayout,row,0,1,2);
+    ++row;
+
+    QLabel *pPneumaticPortsLabel = new QLabel("Pneumatic Ports");
+    pPneumaticPortsLabel->setFont(boldFont);
+    pPneumaticPortsHeadingLayout->addWidget(pPneumaticPortsLabel);
+
+    QToolButton *pAddPneumaticPortToolButton = new QToolButton(this);
+    pAddPneumaticPortToolButton->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Add.svg"));
+    connect(pAddPneumaticPortToolButton, SIGNAL(clicked(bool)), this, SLOT(addPneumaticPortsRow()));
+    pPneumaticPortsHeadingLayout->addWidget(pAddPneumaticPortToolButton);
+    pPneumaticPortsHeadingLayout->setStretch(1,1);
+
+    mpPneumaticPortsTable = new PortspecsTableWidget(this);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpPneumaticPortsTable->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+#endif
+    mpPneumaticPortsTable->verticalHeader()->setVisible(false);
+    mpPneumaticPortsTable->horizontalHeader()->setVisible(false);
+    mpPneumaticPortsTable->setFrameStyle(QFrame::NoFrame);
+    pLayout->addWidget(mpPneumaticPortsTable,row,0,1,2);
+    ++row;
+    mpPneumaticPortsTable->setColumnCount(11);
+    mpPneumaticPortsTable->setRowCount(1);
+#if QT_VERSION >= 0x050000  //not available in Qt4
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Stretch);
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(8, QHeaderView::Stretch);
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(9, QHeaderView::Stretch);
+    mpPneumaticPortsTable->horizontalHeader()->setSectionResizeMode(10, QHeaderView::Stretch);
+#endif
+    mpPneumaticPortsTable->verticalScrollBar()->setDisabled(true);
+    addLabelItem(mpPneumaticPortsTable,0,0,"");
+    addLabelItem(mpPneumaticPortsTable,0,1,"Name:");
+    addLabelItem(mpPneumaticPortsTable,0,2,"EnergyFlow:");
+    addLabelItem(mpPneumaticPortsTable,0,3,"Pressure:");
+    addLabelItem(mpPneumaticPortsTable,0,4,"WaveVariable:");
+    addLabelItem(mpPneumaticPortsTable,0,5,"CharImpedance:");
+    addLabelItem(mpPneumaticPortsTable,0,6,"MassFlow:");
+    addLabelItem(mpPneumaticPortsTable,0,7,"Density:");
+    addLabelItem(mpPneumaticPortsTable,0,8,"DensityWaveVariable:");
+    addLabelItem(mpPneumaticPortsTable,0,9,"DensityCharImpedance:");
+    addLabelItem(mpPneumaticPortsTable,0,10,"Temperature:");
+    mpPneumaticPortsTable->setAcceptOutputVariable(2);
+    mpPneumaticPortsTable->setAcceptOutputVariable(3);
+    mpPneumaticPortsTable->setAcceptInputVariable(4);
+    mpPneumaticPortsTable->setAcceptInputVariable(5);
+    mpPneumaticPortsTable->setAcceptOutputVariable(6);
+    mpPneumaticPortsTable->setAcceptOutputVariable(7);
+    mpPneumaticPortsTable->setAcceptInputVariable(8);
+    mpPneumaticPortsTable->setAcceptInputVariable(9);
+    mpPneumaticPortsTable->setAcceptInputVariable(10);
+
+    mpPneumaticPortsTable->horizontalHeader()->setMinimumSectionSize(1);
+    mpPneumaticPortsTable->setColumnWidth(0,mpPneumaticPortsTable->rowHeight(0));
+    mpPneumaticPortsTable->hide();
+
+    pLayout->addWidget(new QWidget(this));
+    //pLayout->setStretch(pLayout->count()-1,1);
+}
+
+void EditPortspecsDialog::addInputVariable(QString name)
+{
+    mpInputsList->addItem(name);
+    mpInputsList->sortItems();
+}
+
+void EditPortspecsDialog::addOutputVariable(QString name)
+{
+    mpOutputsList->addItem(name);
+    mpOutputsList->sortItems();
+}
+
+void EditPortspecsDialog::removeInputVariable(QString name)
+{
+    QList<QListWidgetItem*> items = mpInputsList->findItems(name, Qt::MatchExactly);
+
+    if (!items.isEmpty()) {
+        delete mpInputsList->takeItem(mpInputsList->row(items.first()));
+    }
+}
+
+void EditPortspecsDialog::removeOutputVariable(QString name)
+{
+    QList<QListWidgetItem*> items = mpOutputsList->findItems(name, Qt::MatchExactly);
+
+    if (!items.isEmpty()) {
+        delete mpOutputsList->takeItem(mpOutputsList->row(items.first()));
+    }
+}
+
+
+
+void EditPortspecsDialog::addLabelItem(QTableWidget *pTable, int r, int c, QString text)
+{
+    pTable->setItem(r,c,new QTableWidgetItem(text));
+    QFont labelFont = pTable->item(r,c)->font();
+    labelFont.setBold(true);
+    pTable->item(r,c)->setFlags(pTable->item(r,c)->flags() ^ Qt::ItemIsSelectable ^ Qt::ItemIsEditable);
+    pTable->item(r,c)->setBackgroundColor(QColor(161,224,228));
+}
+
+
+void EditPortspecsDialog::addInputItem(QTableWidget *pTable, int r, int c, QString defaultValue)
+{
+    QTableWidgetItem *item = new QTableWidgetItem(defaultValue);
+    pTable->setItem(r, c, item);
+
+    if (c == 1) {
+        item->setFlags(item->flags() | Qt::ItemIsEditable);
+    }
+    else {
+        item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+    }
+
+}
+
+
+void EditPortspecsDialog::addHydraulicPortsRow()
+{
+    int row = mpHydraulicPortsTable->rowCount();
+    mpHydraulicPortsTable->insertRow(row);
+    addInputItem(mpHydraulicPortsTable,row,1);
+    addInputItem(mpHydraulicPortsTable,row,2);
+    addInputItem(mpHydraulicPortsTable,row,3);
+    addInputItem(mpHydraulicPortsTable,row,4);
+    addInputItem(mpHydraulicPortsTable,row,5);
+    addInputItem(mpHydraulicPortsTable,row,6);
+    addInputItem(mpHydraulicPortsTable,row,7);
+    addInputItem(mpHydraulicPortsTable,row,8);
+    while(mRemoveHydraulicPortsToolButtons.size() < row) {
+        mRemoveHydraulicPortsToolButtons.push_back(new QToolButton(this));
+        mRemoveHydraulicPortsToolButtons.last()->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Discard.svg"));
+        connect(mRemoveHydraulicPortsToolButtons.last(), SIGNAL(clicked(bool)), this, SLOT(removeHydraulicPortsRow()));
+    }
+    mpHydraulicPortsTable->setCellWidget(row,0,mRemoveHydraulicPortsToolButtons.at(row-1));
+    adjustTableSize(mpHydraulicPortsTable);
+    mpHydraulicPortsTable->setVisible(true);
+}
+
+void EditPortspecsDialog::addMechanicalPortsRow()
+{
+    int row = mpMechanicalPortsTable->rowCount();
+    mpMechanicalPortsTable->insertRow(row);
+    addInputItem(mpMechanicalPortsTable,row,1);
+    addInputItem(mpMechanicalPortsTable,row,2);
+    addInputItem(mpMechanicalPortsTable,row,3);
+    addInputItem(mpMechanicalPortsTable,row,4);
+    addInputItem(mpMechanicalPortsTable,row,5);
+    addInputItem(mpMechanicalPortsTable,row,6);
+    addInputItem(mpMechanicalPortsTable,row,7);
+    addInputItem(mpMechanicalPortsTable,row,8);
+    while(mRemoveMechanicalPortsToolButtons.size() < row) {
+        mRemoveMechanicalPortsToolButtons.push_back(new QToolButton(this));
+        mRemoveMechanicalPortsToolButtons.last()->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Discard.svg"));
+        connect(mRemoveMechanicalPortsToolButtons.last(), SIGNAL(clicked(bool)), this, SLOT(removeMechanicalPortsRow()));
+    }
+    mpMechanicalPortsTable->setCellWidget(row,0,mRemoveMechanicalPortsToolButtons.at(row-1));
+    adjustTableSize(mpMechanicalPortsTable);
+    mpMechanicalPortsTable->setVisible(true);
+}
+
+void EditPortspecsDialog::addRotationalPortsRow()
+{
+    int row = mpRotationalPortsTable->rowCount();
+    mpRotationalPortsTable->insertRow(row);
+    addInputItem(mpRotationalPortsTable,row,1);
+    addInputItem(mpRotationalPortsTable,row,2);
+    addInputItem(mpRotationalPortsTable,row,3);
+    addInputItem(mpRotationalPortsTable,row,4);
+    addInputItem(mpRotationalPortsTable,row,5);
+    addInputItem(mpRotationalPortsTable,row,6);
+    addInputItem(mpRotationalPortsTable,row,7);
+    addInputItem(mpRotationalPortsTable,row,8);
+    while(mRemoveRotationalPortsToolButtons.size() < row) {
+        mRemoveRotationalPortsToolButtons.push_back(new QToolButton(this));
+        mRemoveRotationalPortsToolButtons.last()->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Discard.svg"));
+        connect(mRemoveRotationalPortsToolButtons.last(), SIGNAL(clicked(bool)), this, SLOT(removeRotationalPortsRow()));
+    }
+    mpRotationalPortsTable->setCellWidget(row,0,mRemoveRotationalPortsToolButtons.at(row-1));
+    adjustTableSize(mpRotationalPortsTable);
+    mpRotationalPortsTable->setVisible(true);
+}
+
+void EditPortspecsDialog::addElectricalPortsRow()
+{
+    int row = mpElectricalPortsTable->rowCount();
+    mpElectricalPortsTable->insertRow(row);
+    addInputItem(mpElectricalPortsTable,row,1);
+    addInputItem(mpElectricalPortsTable,row,2);
+    addInputItem(mpElectricalPortsTable,row,3);
+    addInputItem(mpElectricalPortsTable,row,4);
+    addInputItem(mpElectricalPortsTable,row,5);
+    while(mRemoveElectricalPortsToolButtons.size() < row) {
+        mRemoveElectricalPortsToolButtons.push_back(new QToolButton(this));
+        mRemoveElectricalPortsToolButtons.last()->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Discard.svg"));
+        connect(mRemoveElectricalPortsToolButtons.last(), SIGNAL(clicked(bool)), this, SLOT(removeElectricalPortsRow()));
+    }
+    mpElectricalPortsTable->setCellWidget(row,0,mRemoveElectricalPortsToolButtons.at(row-1));
+    adjustTableSize(mpElectricalPortsTable);
+    mpElectricalPortsTable->setVisible(true);
+}
+
+void EditPortspecsDialog::addPneumaticPortsRow()
+{
+    int row = mpPneumaticPortsTable->rowCount();
+    mpPneumaticPortsTable->insertRow(row);
+    addInputItem(mpPneumaticPortsTable,row,1);
+    addInputItem(mpPneumaticPortsTable,row,2);
+    addInputItem(mpPneumaticPortsTable,row,3);
+    addInputItem(mpPneumaticPortsTable,row,4);
+    addInputItem(mpPneumaticPortsTable,row,5);
+    addInputItem(mpPneumaticPortsTable,row,6);
+    addInputItem(mpPneumaticPortsTable,row,7);
+    addInputItem(mpPneumaticPortsTable,row,8);
+    addInputItem(mpPneumaticPortsTable,row,9);
+    addInputItem(mpPneumaticPortsTable,row,10);
+    addInputItem(mpPneumaticPortsTable,row,11);
+    while(mRemovePneumaticPortsToolButtons.size() < row) {
+        mRemovePneumaticPortsToolButtons.push_back(new QToolButton(this));
+        mRemovePneumaticPortsToolButtons.last()->setIcon(QIcon(QString(ICONPATH)+"svg/Hopsan-Discard.svg"));
+        connect(mRemovePneumaticPortsToolButtons.last(), SIGNAL(clicked(bool)), this, SLOT(removePneumaticPortsRow()));
+    }
+    mpPneumaticPortsTable->setCellWidget(row,0,mRemovePneumaticPortsToolButtons.at(row-1));
+    adjustTableSize(mpPneumaticPortsTable);
+    mpPneumaticPortsTable->setVisible(true);
+}
+
+
+void EditPortspecsDialog::removeHydraulicPortsRow()
+{
+    QToolButton *pSender = qobject_cast<QToolButton*>(sender());
+    int i = mRemoveHydraulicPortsToolButtons.indexOf(pSender);
+
+    int r = i+1;
+    for(int c=1; c<mpHydraulicPortsTable->columnCount(); ++c) {
+        auto item = mpHydraulicPortsTable->item(r, c);
+        QString text = item->text();
+        if(!text.isEmpty() && mpHydraulicPortsTable->acceptsInputVariable(item->column())) {
+            this->addInputVariable(item->text());
+        }
+        if(!text.isEmpty() && mpHydraulicPortsTable->acceptsOutputVariable(item->column())) {
+            this->addOutputVariable(item->text());
+        }
+    }
+
+    mpHydraulicPortsTable->removeRow(i+1);
+    mRemoveHydraulicPortsToolButtons.remove(i);
+    adjustTableSize(mpHydraulicPortsTable);
+    mpHydraulicPortsTable->setVisible(mpHydraulicPortsTable->rowCount() > 1);
+}
+
+void EditPortspecsDialog::removeMechanicalPortsRow()
+{
+    QToolButton *pSender = qobject_cast<QToolButton*>(sender());
+    int i = mRemoveMechanicalPortsToolButtons.indexOf(pSender);
+
+    int r = i+1;
+    for(int c=1; c<mpMechanicalPortsTable->columnCount(); ++c) {
+        auto item = mpMechanicalPortsTable->item(r, c);
+        QString text = item->text();
+        if(!text.isEmpty() && mpMechanicalPortsTable->acceptsInputVariable(item->column())) {
+            this->addInputVariable(item->text());
+        }
+        if(!text.isEmpty() && mpMechanicalPortsTable->acceptsOutputVariable(item->column())) {
+            this->addOutputVariable(item->text());
+        }
+    }
+
+    mpMechanicalPortsTable->removeRow(i+1);
+    mRemoveMechanicalPortsToolButtons.remove(i);
+    adjustTableSize(mpMechanicalPortsTable);
+    mpMechanicalPortsTable->setVisible(mpMechanicalPortsTable->rowCount() > 1);
+}
+
+void EditPortspecsDialog::removeRotationalPortsRow()
+{
+    QToolButton *pSender = qobject_cast<QToolButton*>(sender());
+    int i = mRemoveRotationalPortsToolButtons.indexOf(pSender);
+
+    int r = i+1;
+    for(int c=1; c<mpRotationalPortsTable->columnCount(); ++c) {
+        auto item = mpRotationalPortsTable->item(r, c);
+        QString text = item->text();
+        if(!text.isEmpty() && mpRotationalPortsTable->acceptsInputVariable(item->column())) {
+            this->addInputVariable(item->text());
+        }
+        if(!text.isEmpty() && mpRotationalPortsTable->acceptsOutputVariable(item->column())) {
+            this->addOutputVariable(item->text());
+        }
+    }
+
+    mpRotationalPortsTable->removeRow(i+1);
+    mRemoveRotationalPortsToolButtons.remove(i);
+    adjustTableSize(mpRotationalPortsTable);
+    mpRotationalPortsTable->setVisible(mpRotationalPortsTable->rowCount() > 1);
+}
+
+void EditPortspecsDialog::removeElectricalPortsRow()
+{
+    QToolButton *pSender = qobject_cast<QToolButton*>(sender());
+    int i = mRemoveElectricalPortsToolButtons.indexOf(pSender);
+
+    int r = i+1;
+    for(int c=1; c<mpElectricalPortsTable->columnCount(); ++c) {
+        auto item = mpElectricalPortsTable->item(r, c);
+        QString text = item->text();
+        if(!text.isEmpty() && mpElectricalPortsTable->acceptsInputVariable(item->column())) {
+            this->addInputVariable(item->text());
+        }
+        if(!text.isEmpty() && mpElectricalPortsTable->acceptsOutputVariable(item->column())) {
+            this->addOutputVariable(item->text());
+        }
+    }
+
+    mpElectricalPortsTable->removeRow(i+1);
+    mRemoveElectricalPortsToolButtons.remove(i);
+    adjustTableSize(mpElectricalPortsTable);
+    mpElectricalPortsTable->setVisible(mpElectricalPortsTable->rowCount() > 1);
+}
+
+void EditPortspecsDialog::removePneumaticPortsRow()
+{
+    QToolButton *pSender = qobject_cast<QToolButton*>(sender());
+    int i = mRemovePneumaticPortsToolButtons.indexOf(pSender);
+
+    int r = i+1;
+    for(int c=1; c<mpPneumaticPortsTable->columnCount(); ++c) {
+        auto item = mpPneumaticPortsTable->item(r, c);
+        QString text = item->text();
+        if(!text.isEmpty() && mpPneumaticPortsTable->acceptsInputVariable(item->column())) {
+            this->addInputVariable(item->text());
+        }
+        if(!text.isEmpty() && mpPneumaticPortsTable->acceptsOutputVariable(item->column())) {
+            this->addOutputVariable(item->text());
+        }
+    }
+
+    mpPneumaticPortsTable->removeRow(i+1);
+    mRemovePneumaticPortsToolButtons.remove(i);
+    adjustTableSize(mpPneumaticPortsTable);
+    mpPneumaticPortsTable->setVisible(mpPneumaticPortsTable->rowCount() > 1);
+}
+
+
+void EditPortspecsDialog::validate()
+{
+    mOutput.clear();
+
+    bool error=false;
+    QBrush defaultBrush(QColor(255,255,255,0));
+    QBrush errorBrush(QColor(255,0,0,150));
+
+    //Clear all seletions (to make any errors visible)
+    mpHydraulicPortsTable->clearSelection();
+
+    //Reset background colors
+    for(int r=1; r<mpHydraulicPortsTable->rowCount(); ++r) {
+        mpHydraulicPortsTable->item(r,1)->setBackground(defaultBrush);
+        mpHydraulicPortsTable->item(r,4)->setBackground(defaultBrush);
+    }
+
+    for(int r=1; r<mpHydraulicPortsTable->rowCount(); ++r) {
+        mOutput.append("NodeHydraulic,");
+
+        //Validate port name
+        auto portNameItem = mpHydraulicPortsTable->item(r,1);
+        if(portNameItem != nullptr) {
+            QString portName = portNameItem->text();
+            if(!portName.isEmpty()) {
+                if(!portName.at(0).isLetter()) {
+                     gpMessageHandler->addErrorMessage("Type name must begin with a letter.");
+                     portNameItem->setBackground(errorBrush);
+                     error=true;
+                }
+                else if(!isNameValid(portName)) {
+                    gpMessageHandler->addErrorMessage("Port name can only contain letters, numbers and underscores.");
+                    portNameItem->setBackground(errorBrush);
+                    error=true;
+                }
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
+            }
+        }
+
+        //Check for missing variables
+        for(int c=2; c<mpHydraulicPortsTable->columnCount(); ++c) {
+            auto item = mpHydraulicPortsTable->item(r,c);
+            auto var = item->text();
+            if(var.isEmpty()) {
+                gpMessageHandler->addErrorMessage("All variables must be selected for each port.");
+                item->setBackground(errorBrush);
+                error = true;
+            }
+            mOutput.append(var);
+            mOutput.append(",");
+        }
+        mOutput.chop(1);
+        mOutput.append(";");
+    }
+
+    if(error) {
+        return;
+    }
+
+    for(int r=1; r<mpMechanicalPortsTable->rowCount(); ++r) {
+        mOutput.append("NodeMechanic,");
+
+        //Validate port name
+        auto portNameItem = mpMechanicalPortsTable->item(r,1);
+        if(portNameItem != nullptr) {
+            QString portName = portNameItem->text();
+            if(!portName.isEmpty()) {
+                if(!portName.at(0).isLetter()) {
+                    gpMessageHandler->addErrorMessage("Type name must begin with a letter.");
+                    portNameItem->setBackground(errorBrush);
+                    error=true;
+                }
+                else if(!isNameValid(portName)) {
+                    gpMessageHandler->addErrorMessage("Port name can only contain letters, numbers and underscores.");
+                    portNameItem->setBackground(errorBrush);
+                    error=true;
+                }
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
+            }
+        }
+
+        //Check for missing variables
+        for(int c=2; c<mpMechanicalPortsTable->columnCount(); ++c) {
+            auto item = mpMechanicalPortsTable->item(r,c);
+            auto var = item->text();
+            if(var.isEmpty()) {
+                gpMessageHandler->addErrorMessage("All variables must be selected for each port.");
+                item->setBackground(errorBrush);
+                error = true;
+            }
+            mOutput.append(var);
+            mOutput.append(",");
+        }
+        mOutput.chop(1);
+        mOutput.append(";");
+    }
+
+    if(error) {
+        return;
+    }
+
+    for(int r=1; r<mpRotationalPortsTable->rowCount(); ++r) {
+        mOutput.append("NodeMechanicRotational,");
+
+        //Validate port name
+        auto portNameItem = mpRotationalPortsTable->item(r,1);
+        if(portNameItem != nullptr) {
+            QString portName = portNameItem->text();
+            if(!portName.isEmpty()) {
+                if(!portName.at(0).isLetter()) {
+                    gpMessageHandler->addErrorMessage("Type name must begin with a letter.");
+                    portNameItem->setBackground(errorBrush);
+                    error=true;
+                }
+                else if(!isNameValid(portName)) {
+                    gpMessageHandler->addErrorMessage("Port name can only contain letters, numbers and underscores.");
+                    portNameItem->setBackground(errorBrush);
+                    error=true;
+                }
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
+            }
+        }
+
+        //Check for missing variables
+        for(int c=2; c<mpRotationalPortsTable->columnCount(); ++c) {
+            auto item = mpRotationalPortsTable->item(r,c);
+            auto var = item->text();
+            if(var.isEmpty()) {
+                gpMessageHandler->addErrorMessage("All variables must be selected for each port.");
+                item->setBackground(errorBrush);
+                error = true;
+            }
+            mOutput.append(var);
+            mOutput.append(",");
+        }
+        mOutput.chop(1);
+        mOutput.append(";");
+    }
+
+    for(int r=1; r<mpElectricalPortsTable->rowCount(); ++r) {
+        mOutput.append("NodeElectric,");
+
+        //Validate port name
+        auto portNameItem = mpElectricalPortsTable->item(r,1);
+        if(portNameItem != nullptr) {
+            QString portName = portNameItem->text();
+            if(!portName.isEmpty()) {
+                if(!portName.at(0).isLetter()) {
+                    gpMessageHandler->addErrorMessage("Type name must begin with a letter.");
+                    portNameItem->setBackground(errorBrush);
+                    error=true;
+                }
+                else if(!isNameValid(portName)) {
+                    gpMessageHandler->addErrorMessage("Port name can only contain letters, numbers and underscores.");
+                    portNameItem->setBackground(errorBrush);
+                    error=true;
+                }
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
+            }
+        }
+
+        //Check for missing variables
+        for(int c=2; c<mpElectricalPortsTable->columnCount(); ++c) {
+            auto item = mpElectricalPortsTable->item(r,c);
+            auto var = item->text();
+            if(var.isEmpty()) {
+                gpMessageHandler->addErrorMessage("All variables must be selected for each port.");
+                item->setBackground(errorBrush);
+                error = true;
+            }
+            mOutput.append(var);
+            mOutput.append(",");
+        }
+        mOutput.chop(1);
+        mOutput.append(";");
+    }
+
+    for(int r=1; r<mpPneumaticPortsTable->rowCount(); ++r) {
+        mOutput.append("NodePneumatic,");
+
+        //Validate port name
+        auto portNameItem = mpPneumaticPortsTable->item(r,1);
+        if(portNameItem != nullptr) {
+            QString portName = portNameItem->text();
+            if(!portName.isEmpty()) {
+                if(!portName.at(0).isLetter()) {
+                    gpMessageHandler->addErrorMessage("Type name must begin with a letter.");
+                    portNameItem->setBackground(errorBrush);
+                    error=true;
+                }
+                else if(!isNameValid(portName)) {
+                    gpMessageHandler->addErrorMessage("Port name can only contain letters, numbers and underscores.");
+                    portNameItem->setBackground(errorBrush);
+                    error=true;
+                }
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
+            }
+        }
+
+        //Check for missing variables
+        for(int c=2; c<mpPneumaticPortsTable->columnCount(); ++c) {
+            auto item = mpPneumaticPortsTable->item(r,c);
+            auto var = item->text();
+            if(var.isEmpty()) {
+                gpMessageHandler->addErrorMessage("All variables must be selected for each port.");
+                item->setBackground(errorBrush);
+                error = true;
+            }
+            mOutput.append(var);
+            mOutput.append(",");
+        }
+        mOutput.chop(1);
+        mOutput.append(";");
+    }
+
+    if(error) {
+        return;
+    }
+
+    mOutput.chop(1);
+
+    QDialog::accept();
+}
+
+
+void EditPortspecsDialog::adjustTableSize(QTableWidget *pTable)
+{
+    int size = 0;
+    for(int r=0; r<pTable->rowCount(); ++r) {
+        size += pTable->rowHeight(r);
+    }
+    pTable->setFixedHeight(size);
+}
+
 #include "ComponentPropertiesDialog3.moc"
+
+
+VariablesListWidget::VariablesListWidget(QWidget *parent)
+    : QListWidget(parent)
+{
+    setDragEnabled(true);
+    setDragDropMode(QAbstractItemView::DragOnly);
+}
+
+
+QMimeData *VariablesListWidget::mimeData(const QList<QListWidgetItem *> items) const
+{
+    QMimeData *mime = new QMimeData;
+
+    if (!items.isEmpty()) {
+        mime->setText(items.first()->text());
+        mime->setData("application/x-source-list", objectName().toUtf8());
+    }
+
+    return mime;
+}
+
+
+PortspecsTableWidget::PortspecsTableWidget(EditPortspecsDialog *parent)
+    : QTableWidget(parent), mpDialog(parent)
+{
+    setAcceptDrops(true);
+    viewport()->setAcceptDrops(true);
+    setDropIndicatorShown(true);
+    setDragDropMode(QAbstractItemView::DropOnly);
+    //this->setEditTriggers(NoEditTriggers);
+    for (int col = 0; col < this->columnCount(); ++col) {
+        QTableWidgetItem *item = this->item(0, col);
+        if(item) {
+            item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+        }
+    }
+}
+
+void PortspecsTableWidget::setAcceptInputVariable(int idx)
+{
+    mAcceptsInputVariables.insert(idx);
+}
+
+void PortspecsTableWidget::setAcceptOutputVariable(int idx)
+{
+    mAcceptsOutputVariables.insert(idx);
+}
+
+bool PortspecsTableWidget::acceptsInputVariable(int idx)
+{
+    return mAcceptsInputVariables.contains(idx);
+}
+
+bool PortspecsTableWidget::acceptsOutputVariable(int idx)
+{
+return mAcceptsOutputVariables.contains(idx);
+}
+
+void PortspecsTableWidget::dragEnterEvent(QDragEnterEvent *event)
+{
+    QString sourceList = QString::fromUtf8(event->mimeData()->data("application/x-source-list"));
+    if(sourceList == "inputslist") {
+        for(const auto c : qAsConst(mAcceptsInputVariables)) {
+            for(int r=1; r<this->rowCount(); ++r) {
+                QColor color(QColor(200,255,180));
+                this->item(r,c)->setBackgroundColor(color);
+            }
+        }
+        for(const auto c : qAsConst(mAcceptsOutputVariables)) {
+            for(int r=1; r<this->rowCount(); ++r) {
+                QColor color(QColor(255,255,255));
+                this->item(r,c)->setBackgroundColor(color);
+            }
+        }
+    }
+    else if(sourceList == "outputslist") {
+        for(const auto c : qAsConst(mAcceptsInputVariables)) {
+            for(int r=1; r<this->rowCount(); ++r) {
+                QColor color(QColor(255,255,255));
+                this->item(r,c)->setBackgroundColor(color);
+            }
+        }
+        for(const auto c : qAsConst(mAcceptsOutputVariables)) {
+            for(int r=1; r<this->rowCount(); ++r) {
+                QColor color(QColor(200,255,180));
+                this->item(r,c)->setBackgroundColor(color);
+            }
+        }
+    }
+
+    if (event->mimeData()->hasText()) {
+        event->acceptProposedAction();
+    }
+    else {
+        event->ignore();
+    }
+}
+
+void PortspecsTableWidget::dragMoveEvent(QDragMoveEvent *event)
+{
+    if (event->mimeData()->hasText()) {
+        QString sourceList = QString::fromUtf8(event->mimeData()->data("application/x-source-list"));
+        event->acceptProposedAction();
+        if(sourceList == "inputslist") {
+            for(const auto c : qAsConst(mAcceptsInputVariables)) {
+                for(int r=1; r<this->rowCount(); ++r) {
+                    QColor color(QColor(200,255,180));
+                    this->item(r,c)->setBackgroundColor(color);
+                }
+            }
+            for(const auto c : qAsConst(mAcceptsOutputVariables)) {
+                for(int r=1; r<this->rowCount(); ++r) {
+                    QColor color(QColor(255,255,255));
+                    this->item(r,c)->setBackgroundColor(color);
+                }
+            }
+        }
+        else if(sourceList == "outputslist") {
+            for(const auto c : qAsConst(mAcceptsInputVariables)) {
+                for(int r=1; r<this->rowCount(); ++r) {
+                    QColor color(QColor(255,255,255));
+                    this->item(r,c)->setBackgroundColor(color);
+                }
+            }
+            for(const auto c : qAsConst(mAcceptsOutputVariables)) {
+                for(int r=1; r<this->rowCount(); ++r) {
+                    QColor color(QColor(200,255,180));
+                    this->item(r,c)->setBackgroundColor(color);
+                }
+            }
+        }
+        auto item = itemAt(event->pos());
+
+        //Split up this if statement into two to simplify the logic and make it easier to read. The original statement was too complex and hard to follow.
+        if(item->row()>0) {
+            if( ( (sourceList == "inputslist")  && acceptsInputVariable(item->column())  ) ||
+                ( (sourceList == "outputslist") && acceptsOutputVariable(item->column()) ) ) {
+                item->setBackgroundColor(QColor(100,255,100));
+            }
+        }
+    }
+    else {
+        event->ignore();
+    }
+}
+
+void PortspecsTableWidget::dragLeaveEvent(QDragLeaveEvent *event)
+{
+    for(int c=1; c<this->columnCount(); ++c) {
+        for(int r=1; r<this->rowCount(); ++r) {
+            QColor color("White");
+            this->item(r,c)->setBackgroundColor(color);
+        }
+    }
+
+    QTableWidget::dragLeaveEvent(event);
+}
+
+void PortspecsTableWidget::keyPressEvent(QKeyEvent *event)
+{
+    if(event->key() == Qt::Key_Delete) {
+        for(auto item : this->selectedItems()) {
+            QString text = item->text();
+            if(mAcceptsInputVariables.contains(item->column())) {
+                mpDialog->addInputVariable(item->text());
+            }
+            if(mAcceptsOutputVariables.contains(item->column())) {
+                mpDialog->addOutputVariable(item->text());
+            }
+            item->setText("");
+        }
+        this->clearSelection();
+    }
+}
+
+void PortspecsTableWidget::dropEvent(QDropEvent *event)
+{
+    //Reset background color
+    for(int c=1; c<this->columnCount(); ++c) {
+        for(int r=1; r<this->rowCount(); ++r) {
+            QColor color("White");
+            this->item(r,c)->setBackgroundColor(color);
+        }
+    }
+
+    QModelIndex index = indexAt(event->pos());
+
+    if (!index.isValid()) {
+        event->ignore();
+        return;
+    }
+
+    QString sourceList = QString::fromUtf8(event->mimeData()->data("application/x-source-list"));
+    bool isInput = (sourceList == "inputslist");
+    bool isOutput = (sourceList == "outputslist");
+    if((isInput && !mAcceptsInputVariables.contains(index.column())) ||
+        (isOutput && !mAcceptsOutputVariables.contains(index.column()))) {
+        gpMessageHandler->addErrorMessage("Wrong variable type!");
+        return;
+    }
+
+    QString text = event->mimeData()->text();
+
+    QTableWidgetItem *item = this->item(index.row(), index.column());
+    if(item) {
+        if(!item->text().isEmpty()) {
+            if(isInput) {
+                mpDialog->addInputVariable(item->text());
+            }
+            else if(isOutput) {
+                mpDialog->addOutputVariable(item->text());
+            }
+        }
+        item->setText(text);
+    } else {
+        setItem(index.row(), index.column(),
+                new QTableWidgetItem(text));
+
+    }
+
+    if(isInput) {
+        mpDialog->removeInputVariable(text);
+    }
+    else if(isOutput) {
+        mpDialog->removeOutputVariable(text);
+    }
+
+    this->clearSelection();
+
+    event->acceptProposedAction();
+}

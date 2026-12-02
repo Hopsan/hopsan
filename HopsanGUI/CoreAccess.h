@@ -302,6 +302,8 @@ public:
     void saveSimulationState(const QString &filePath);
     void loadSimulationState(const QString &filePath, double &rTimeOffset);
 
+    QString getOriginalPortName(const QString compname, const QString portName);
+
 private:
 
     hopsan::ComponentSystem *getCoreSubSystemPtr(QString name);

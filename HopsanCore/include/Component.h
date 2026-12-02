@@ -115,6 +115,7 @@ public:
     const HString &getTypeName() const;
     const HString &getSubTypeName() const;
     void setSubTypeName(const HString &rSubTypeName);
+    const HString  getOriginalPortName(const HString &rPortName);
 
     // Component type identification
     virtual CQSEnumT getTypeCQS() const;
@@ -279,6 +280,7 @@ protected:
     double mTime = 0;
     size_t mModelHierarchyDepth; //!< This variable contains the depth of the system in the model hierarchy, (used by connect to figure out where to store nodes)
     std::vector<HString> mSearchPaths;
+    std::map<HString, HString> mOriginalPortNamesMap;
 
 private:
     typedef std::map<HString, Port*> PortPtrMapT;
