@@ -101,6 +101,7 @@ class ComponentPropertiesDialog3 : public QDialog
 
 public:
     ComponentPropertiesDialog3(ModelObject *pModelObject, QWidget *pParent=0);
+    void applyPressed();
 
 signals:
     void setLimitedModelEditingLock(bool);
@@ -109,8 +110,7 @@ protected slots:
     void showEvent(QShowEvent *event);
     void okPressed();
     void applyAndSimulatePressed();
-    void applyPressed();
-    void openSourceCode();
+        void openSourceCode();
     void editPortPos();
     virtual void reject();
     void openDescription();
@@ -360,6 +360,7 @@ public:
     void addOutputVariable(QString name);
     void removeInputVariable(QString name);
     void removeOutputVariable(QString name);
+    const QString getOutput() const { return mOutput; };
 
 private slots:
     void addHydraulicPortsRow();
@@ -394,6 +395,8 @@ private:
 
     VariablesListWidget *mpInputsList = nullptr;;
     VariablesListWidget *mpOutputsList = nullptr;;
+
+    QString mOutput;
 };
 
 //----------------------------------------------------------------------

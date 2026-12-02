@@ -83,7 +83,6 @@ extern "C" {
 //! It reads and writes parameters to the core components.
 //!
 
-
 // Help functions
 inline bool isPathAbsolute(const QString &path)
 {
@@ -894,7 +893,6 @@ void ComponentPropertiesDialog3::createEditStuff()
     //------------------------------------------------------------------------------------------------------------------------------
     QMap<QString, QString> sets = mpModelObject->getParameterSets();
     if(!sets.isEmpty()) {
-        qDebug() << "Adding parameter sets to dialog";
         QHBoxLayout *pParameterSetsLayout = new QHBoxLayout();
         QLabel *pSetsLabel = new QLabel("Parameter Sets:",this);
         mpSetsComboBox = new QComboBox(this);
@@ -1952,7 +1950,10 @@ void ParameterValueSelectionWidget::openFileBrowserDialog()
 
 void ParameterValueSelectionWidget::openEditPortspecsDialog()
 {
-    mpEditPortspecsDialog->exec();
+    if (mpEditPortspecsDialog->exec() == QDialog::Accepted)
+    {
+        setValueText(mpEditPortspecsDialog->getOutput());
+    }
 }
 
 void ParameterValueSelectionWidget::refreshValueTextStyle()
@@ -3113,6 +3114,8 @@ void EditPortspecsDialog::removePneumaticPortsRow()
 
 void EditPortspecsDialog::validate()
 {
+    mOutput.clear();
+
     bool error=false;
     QBrush defaultBrush(QColor(255,255,255,0));
     QBrush errorBrush(QColor(255,0,0,150));
@@ -3126,10 +3129,8 @@ void EditPortspecsDialog::validate()
         mpHydraulicPortsTable->item(r,4)->setBackground(defaultBrush);
     }
 
-    QString output;
-
     for(int r=1; r<mpHydraulicPortsTable->rowCount(); ++r) {
-        output.append("NodeHydraulic,");
+        mOutput.append("NodeHydraulic,");
 
         //Validate port name
         auto portNameItem = mpHydraulicPortsTable->item(r,1);
@@ -3146,10 +3147,10 @@ void EditPortspecsDialog::validate()
                     portNameItem->setBackground(errorBrush);
                     error=true;
                 }
-                output.chop(1);
-                output.append(":");
-                output.append(portName);
-                output.append(",");
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
             }
         }
 
@@ -3162,11 +3163,11 @@ void EditPortspecsDialog::validate()
                 item->setBackground(errorBrush);
                 error = true;
             }
-            output.append(var);
-            output.append(",");
+            mOutput.append(var);
+            mOutput.append(",");
         }
-        output.chop(1);
-        output.append(";");
+        mOutput.chop(1);
+        mOutput.append(";");
     }
 
     if(error) {
@@ -3174,7 +3175,7 @@ void EditPortspecsDialog::validate()
     }
 
     for(int r=1; r<mpMechanicalPortsTable->rowCount(); ++r) {
-        output.append("NodeMechanic,");
+        mOutput.append("NodeMechanic,");
 
         //Validate port name
         auto portNameItem = mpMechanicalPortsTable->item(r,1);
@@ -3191,10 +3192,10 @@ void EditPortspecsDialog::validate()
                     portNameItem->setBackground(errorBrush);
                     error=true;
                 }
-                output.chop(1);
-                output.append(":");
-                output.append(portName);
-                output.append(",");
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
             }
         }
 
@@ -3207,11 +3208,11 @@ void EditPortspecsDialog::validate()
                 item->setBackground(errorBrush);
                 error = true;
             }
-            output.append(var);
-            output.append(",");
+            mOutput.append(var);
+            mOutput.append(",");
         }
-        output.chop(1);
-        output.append(";");
+        mOutput.chop(1);
+        mOutput.append(";");
     }
 
     if(error) {
@@ -3219,7 +3220,7 @@ void EditPortspecsDialog::validate()
     }
 
     for(int r=1; r<mpRotationalPortsTable->rowCount(); ++r) {
-        output.append("NodeMechanicRotational,");
+        mOutput.append("NodeMechanicRotational,");
 
         //Validate port name
         auto portNameItem = mpRotationalPortsTable->item(r,1);
@@ -3236,10 +3237,10 @@ void EditPortspecsDialog::validate()
                     portNameItem->setBackground(errorBrush);
                     error=true;
                 }
-                output.chop(1);
-                output.append(":");
-                output.append(portName);
-                output.append(",");
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
             }
         }
 
@@ -3252,15 +3253,15 @@ void EditPortspecsDialog::validate()
                 item->setBackground(errorBrush);
                 error = true;
             }
-            output.append(var);
-            output.append(",");
+            mOutput.append(var);
+            mOutput.append(",");
         }
-        output.chop(1);
-        output.append(";");
+        mOutput.chop(1);
+        mOutput.append(";");
     }
 
     for(int r=1; r<mpElectricalPortsTable->rowCount(); ++r) {
-        output.append("NodeElectric,");
+        mOutput.append("NodeElectric,");
 
         //Validate port name
         auto portNameItem = mpElectricalPortsTable->item(r,1);
@@ -3277,10 +3278,10 @@ void EditPortspecsDialog::validate()
                     portNameItem->setBackground(errorBrush);
                     error=true;
                 }
-                output.chop(1);
-                output.append(":");
-                output.append(portName);
-                output.append(",");
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
             }
         }
 
@@ -3293,15 +3294,15 @@ void EditPortspecsDialog::validate()
                 item->setBackground(errorBrush);
                 error = true;
             }
-            output.append(var);
-            output.append(",");
+            mOutput.append(var);
+            mOutput.append(",");
         }
-        output.chop(1);
-        output.append(";");
+        mOutput.chop(1);
+        mOutput.append(";");
     }
 
     for(int r=1; r<mpPneumaticPortsTable->rowCount(); ++r) {
-        output.append("NodePneumatic,");
+        mOutput.append("NodePneumatic,");
 
         //Validate port name
         auto portNameItem = mpPneumaticPortsTable->item(r,1);
@@ -3318,10 +3319,10 @@ void EditPortspecsDialog::validate()
                     portNameItem->setBackground(errorBrush);
                     error=true;
                 }
-                output.chop(1);
-                output.append(":");
-                output.append(portName);
-                output.append(",");
+                mOutput.chop(1);
+                mOutput.append(":");
+                mOutput.append(portName);
+                mOutput.append(",");
             }
         }
 
@@ -3334,20 +3335,18 @@ void EditPortspecsDialog::validate()
                 item->setBackground(errorBrush);
                 error = true;
             }
-            output.append(var);
-            output.append(",");
+            mOutput.append(var);
+            mOutput.append(",");
         }
-        output.chop(1);
-        output.append(";");
+        mOutput.chop(1);
+        mOutput.append(";");
     }
 
     if(error) {
         return;
     }
 
-    output.chop(1);
-    mpModelObject->setParameterValue("portspecs", output);
-    qDebug() << "PORTSPECS: " << output;
+    mOutput.chop(1);
 
     QDialog::accept();
 }
@@ -3454,19 +3453,16 @@ void PortspecsTableWidget::dragEnterEvent(QDragEnterEvent *event)
         }
     }
 
-    qDebug() << "dragEnterEvent";
     if (event->mimeData()->hasText()) {
         event->acceptProposedAction();
     }
     else {
-        qDebug() << "ignore";
         event->ignore();
     }
 }
 
 void PortspecsTableWidget::dragMoveEvent(QDragMoveEvent *event)
 {
-    qDebug() << "dragMoveEvent";
     if (event->mimeData()->hasText()) {
         QString sourceList = QString::fromUtf8(event->mimeData()->data("application/x-source-list"));
         event->acceptProposedAction();
